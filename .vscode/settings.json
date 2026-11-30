@@ -1,8 +1,8 @@
 {
     "rust-analyzer.server.extraEnv": {
-        "RUSTUP_TOOLCHAIN": "nightly"
+        "RUSTUP_TOOLCHAIN": "stable"
     },
     "rust-analyzer.cargo.extraEnv": {
-        "RUSTUP_TOOLCHAIN": "nightly"
+        "RUSTUP_TOOLCHAIN": "stable"
     }
 }

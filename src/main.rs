@@ -37,6 +37,7 @@ fn do_aoc(year: Option<u32>, day: Option<u32>) {
         // .chain(aoc2023())
         .chain(aoc2024())
         .chain(aoc2025())
+        .chain(aoc2026())
         .filter(|solution| year.is_none_or(|y: u32| y == solution.year))
         .filter(|solution| day.is_none_or(|d: u32| d == solution.day));
 
@@ -118,6 +119,10 @@ run!(aoc2024
 );
 
 run!(aoc2025
+    day01, day02, day03, day04, day05, day06, day07, day08, day09, day10, day11, day12
+);
+
+run!(aoc2026
     day01, day02, day03, day04, day05, day06, day07, day08, day09, day10, day11, day12
 );
 
