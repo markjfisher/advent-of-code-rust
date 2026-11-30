@@ -175,10 +175,14 @@ mod tests {
         tomita.compute();
         let cliques = tomita.cliques();
         
-        // Should find one maximal clique of size 4
-        assert_eq!(cliques.len(), 1);
-        let clique: HashSet<_> = cliques[0].iter().copied().collect();
-        let expected: HashSet<_> = ["a", "b", "c", "d"].iter().copied().collect();
-        assert_eq!(clique, expected);
+        // The extra node forms a second maximal clique with b.
+        assert_eq!(cliques.len(), 2);
+        let clique_sets: Vec<HashSet<&str>> = cliques.iter()
+            .map(|clique| clique.iter().copied().collect())
+            .collect();
+        let main_clique: HashSet<_> = ["a", "b", "c", "d"].iter().copied().collect();
+        let extra_clique: HashSet<_> = ["b", "e"].iter().copied().collect();
+        assert!(clique_sets.contains(&main_clique));
+        assert!(clique_sets.contains(&extra_clique));
     }
 }

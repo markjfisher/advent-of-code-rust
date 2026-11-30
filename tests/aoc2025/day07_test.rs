@@ -33,6 +33,6 @@ fn part2_test() {
 #[test]
 fn test_parsing_data() {
     let (a, b) = parse(EXAMPLE);
-    assert_eq!(a, 0);
-    assert_eq!(b, 0);
+    assert_eq!(a, 21);
+    assert_eq!(b, 40);
 }

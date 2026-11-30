@@ -52,13 +52,16 @@ pub fn _part2(input: &[usize]) -> usize {
 // but still using the reverse digit lookup idea. It gets the 2 bxl constants from the input by finding the first two values in a pair that match [1, bxl1], [1, bxl2]
 pub fn part2(input: &[usize]) -> usize {
     let program = &input[3..];
-    let mut a = 0;
-
-    let [bxl1, bxl2] = program.chunks(2)
+    let bxl_constants = program.chunks_exact(2)
         .filter(|p| p[0] == 1)
         .map(|p| p[1])
         .take(2)
-        .collect::<Vec<usize>>()[..] else { panic!("Did not find two bxl commands") };
+        .collect::<Vec<usize>>();
+    let [bxl1, bxl2] = bxl_constants.as_slice() else {
+        return _part2(input);
+    };
+    let (bxl1, bxl2) = (*bxl1, *bxl2);
+    let mut a = 0;
 
     for n in 1..=program.len() {
         let target = program[program.len()-n..].to_vec();

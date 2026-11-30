@@ -40,8 +40,9 @@ pub fn extract_muls_tr(s: &str) -> Vec<(u32, u32, bool)> {
     let re = regex::Regex::new(r"(do(?:n't)?\(\)|mul\((\d{1,3}),(\d{1,3})\))").unwrap();
     
     #[tailcall]
+    #[allow(unused_mut)]
     fn do_extract<'a>(
-        mut captures: regex::CaptureMatches<'a, 'a>,
+        mut captures: Box<regex::CaptureMatches<'a, 'a>>,
         mut result: Vec<(u32, u32, bool)>,
         is_on: bool,
     ) -> Vec<(u32, u32, bool)> {
@@ -65,5 +66,5 @@ pub fn extract_muls_tr(s: &str) -> Vec<(u32, u32, bool)> {
         }
     }
 
-    do_extract(re.captures_iter(s), Vec::new(), true)
+    do_extract(Box::new(re.captures_iter(s)), Vec::new(), true)
 }
