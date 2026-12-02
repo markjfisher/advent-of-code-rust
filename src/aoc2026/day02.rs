@@ -1,3 +1,11 @@
+// Day 2: Colourful Steps
+// Part 1: Calculate the total distance travelled based on the sequence of colours.
+// Part 2: Calculate the total distance travelled based on the sequence of colours, but with the loss from the last colour visited.
+
+// Part 2 was originally written as a rearrangement of the input (sorting to correct order to visit)
+// and then running part 1 over that sorted input. Which works, but there is a simpler solution
+// when realising that the loss is just the last colour visited, and the maximum distance is the length of the input * 6 (the number of colours).
+
 pub fn distance_between_colours(from: char, to: char) -> u32 {
     let colours = "roygbv";
     let from_index = colours.find(from).unwrap();
@@ -26,12 +34,29 @@ pub fn part1(input: &[char]) -> u32 {
     total_distance
 }
 
+//// This works but isn't optimal for the puzzle, and realising that the puzzle is just about the last colour visited being the loss from a theoretical maximum.
+// pub fn part2(input: &[char]) -> u32 {
+//     // sort the input chars to rvbgyo order and run as normal
+//     let mut sorted_input = input.to_vec();
+//     // This works by using a custom sort key that finds the index of each character in the string "rvbgyo".
+//     // The characters are then sorted based on their index in this string,
+//     // effectively sorting them in the desired order.
+//     // e.g. obbvb (52212) -> vbbbo (12225).
+//     // find(c) returns an Option, and unwrap() gets index value, panicing if the character is not found,
+//     // but we know all characters are in the string.
+//     sorted_input.sort_by_key(|&c| "rvbgyo".find(c).unwrap());
+//     // print!("Sorted input: {:?}\n", sorted_input);
+//     part1(&sorted_input)
+// }
+
+
 pub fn part2(input: &[char]) -> u32 {
-    // sort the input chars to rvbgyo order and run as normal
-    let mut sorted_input = input.to_vec();
-    sorted_input.sort_by_key(|&c| "rvbgyo".find(c).unwrap());
-    // print!("Sorted input: {:?}\n", sorted_input);
-    part1(&sorted_input)
+    let loss = ['r', 'v', 'b', 'g', 'y', 'o']
+        .iter()
+        .rposition(|c| input.contains(c))
+        .unwrap_or(0);
+
+    input.len() as u32 * 6 - loss as u32
 }
 
 // tests for distance_between_colors
