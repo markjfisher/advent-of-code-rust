@@ -53,6 +53,8 @@ pub fn part1(input: &[char]) -> u32 {
 pub fn part2(input: &[char]) -> u32 {
     let loss = ['r', 'v', 'b', 'g', 'y', 'o']
         .iter()
+        // this is a function that iterates the array in reverse order (so 'o' first) and continues until it gets a true value.
+        // thus if there are orange chars, it will stop, and the value will be Some(5) which is the index of 'o' in the array.
         .rposition(|c| input.contains(c))
         .unwrap_or(0);
 
