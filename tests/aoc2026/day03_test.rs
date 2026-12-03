@@ -43,6 +43,66 @@ const EXAMPLE6: &str = "\
 #####
 #####";
 
+const EXAMPLE7: &str = "\
+.#...
+....#
+.....
+#....
+...#.";
+
+const EXAMPLE8: &str = "\
+..#..
+.....
+#...#
+.....
+..#..";
+
+const EXAMPLE9: &str = "\
+....#..
+.......
+#......
+.......
+......#
+.......
+..#....";
+
+const EXAMPLE10: &str = "\
+#..#..#
+.......
+.......
+#..#..#
+.......
+.......
+#..#..#";
+
+const EXAMPLE11: &str = "\
+..#....
+....#..
+.#....#
+...#...
+#....#.
+..#....
+....#..";
+
+const EXAMPLE12: &str = "\
+#.###
+.##.#
+##.##
+.#.#.
+.##.#";
+
+const EXAMPLE13: &str = "\
+#######
+#######
+#######
+#######
+#######
+#######
+#######";
+
+
+
+
 #[test]
 fn part1_test() {
     assert_eq!(part1(&parse(EXAMPLE1)), 1);
@@ -55,6 +115,12 @@ fn part1_test() {
 
 #[test]
 fn part2_test() {
-    let input = parse(EXAMPLE1);
-    assert_eq!(part2(&input), 456);
+    assert_eq!(part2(&parse(EXAMPLE1)), 1);
+    assert_eq!(part2(&parse(EXAMPLE7)), 1);
+    assert_eq!(part2(&parse(EXAMPLE8)), 1);
+    assert_eq!(part2(&parse(EXAMPLE9)), 1);
+    assert_eq!(part2(&parse(EXAMPLE10)), 6);
+    assert_eq!(part2(&parse(EXAMPLE11)), 6);
+    assert_eq!(part2(&parse(EXAMPLE12)), 5);
+    assert_eq!(part2(&parse(EXAMPLE13)), 196);
 }
