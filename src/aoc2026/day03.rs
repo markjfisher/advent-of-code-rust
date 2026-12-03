@@ -13,7 +13,7 @@ pub fn part1(input: &Grid<u8>) -> u32 {
     let mut groups: FastMap<i32, Vec<Point>> = FastMap::new();
     for p in points {
         if p.y < input.height - 1 {
-            groups.entry(p.y).or_insert_with(Vec::new).push(p);
+            groups.entry(p.y).or_default().push(p);
         }
     }
 
@@ -29,7 +29,7 @@ pub fn part1(input: &Grid<u8>) -> u32 {
                     let distance = p2.x - p1.x;
                     let p3 = Point::new(p1.x, p1.y + distance);
                     let p4 = Point::new(p2.x, p2.y + distance);
-                    let is_square = distance > 0 && distance <= max_distance && input[p3] == TREE && input[p4] == TREE;
+                    let is_square = distance <= max_distance && input[p3] == TREE && input[p4] == TREE;
                     // println!("Checking points: p1: {:?}, p2: {:?}, distance: {}, max_distance: {}, is_square: {}", p1, p2, distance, max_distance, is_square);
                     is_square
                 }).count() as u32
