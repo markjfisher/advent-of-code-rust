@@ -1,11 +1,9 @@
-use itertools::Itertools;
-
 pub fn parse(input: &str) -> String {
     input.to_owned()
 }
 
 pub fn part1(input: &str) -> u32 {
-    // Start with l = unique_chars(input), excluding wildcards.
+    // Start with l = unique_chars(input), excluding wildcards. - LATER: just start with 1
     // Iterate over the original characters, retaining their original indices.
     // Ignore ? characters.
     // Calculate index % l.
@@ -15,10 +13,14 @@ pub fn part1(input: &str) -> u32 {
 
     input.lines()
         .map(|line| {
-            let line_len = line.len();
-            // set candidate_length to the number of unique non-wildcard characters in the line
-            let mut candidate_len = line.chars().filter(|&c| c != '?').unique().count().max(1); // max(1) ensures that when it's all wildcards, we still have a candidate length of 1
-            let mut assigned = vec![None; line_len];
+
+            // THIS IS AN OVER OPTIMIZATION and led to a slower solution, as the hashing to find a count between 1-6 operates on whole string.
+            // It's simply faster to start at 1, and increment
+            // let mut candidate_len = line.chars().filter(|&c| c != '?').unique().count().max(1); // max(1) ensures that when it's all wildcards, we still have a candidate length of 1
+
+
+            let mut candidate_len = 1;
+            let mut assigned = vec![None; line.len()];
             
             // repeat until we find a candidate length that works, this will always terminate.
             'candidate_loop: loop {
@@ -30,15 +32,16 @@ pub fn part1(input: &str) -> u32 {
                     let pos = index % candidate_len;
                     match assigned[pos] {
                         None => {
+                            // Not seen before in this position, so assign it.
                             assigned[pos] = Some(c);
                         }
                         Some(existing) if existing == c => {
                             // Continue if the colour is the same
                         }
                         Some(_) => {
-                            // Conflict found - we need to try the next candidate length
+                            // For any other case, a conflict was found - we need to try the next candidate length
                             candidate_len += 1;
-                            assigned[..candidate_len].fill(None);
+                            assigned[..candidate_len].fill(None); // reset only the part of the vector that was used so far
                             continue 'candidate_loop; // break out of the for loop to try the next candidate length
                         }
                     }
@@ -53,6 +56,6 @@ pub fn part1(input: &str) -> u32 {
 }
 
 pub fn part2(input: &str) -> u32 {
-    let combined = input.lines().collect::<String>();
-    part1(&combined)
+    // just concatenate the input into one long string and do part 1 on it.
+    part1(&input.lines().collect::<String>())
 }
