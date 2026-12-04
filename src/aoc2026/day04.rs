@@ -1,8 +1,12 @@
+use itertools::Itertools;
+
 pub fn parse(input: &str) -> String {
     input.to_owned()
 }
 
-pub fn part1(input: &str) -> u32 {
+// My original implementation looking at all values in a window checking if any are already allocated
+// Runs in about 1300 micros for both parts. Down from an original 2700 micros.
+pub fn _part1_orig(input: &str) -> u32 {
     // Start with l = unique_chars(input), excluding wildcards. - LATER: just start with 1
     // Iterate over the original characters, retaining their original indices.
     // Ignore ? characters.
@@ -51,6 +55,31 @@ pub fn part1(input: &str) -> u32 {
         })
         .sum()
 
+}
+
+// Implementation that does no allocation, implementing the original idea of comparing slices/windows and checking each column is fully unique in colours matched 
+pub fn part1(input: &str) -> u32 {
+    input.lines()
+        .map(|line| {
+            // Find the smallest repeating pattern length that matches the input.
+            (1..).find(|&candidate_len| {
+                // Every column of the repeating pattern must be valid.
+                (0..candidate_len).all(|column| {
+                    line.as_bytes()
+                        .iter()
+                        // Start at the current column.
+                        .skip(column)
+                        // Visit the same column in each repetition of the pattern.
+                        .step_by(candidate_len)
+                        // Ignore wildcards, as they can represent any colour.
+                        .filter(|c| **c != b'?')
+                        // All remaining colours must agree (empty columns are valid).
+                        .all_equal()
+                })
+            // A valid pattern always exists: at worst, the entire line.
+            }).unwrap() as u32
+        })
+        .sum()
 }
 
 pub fn part2(input: &str) -> u32 {
