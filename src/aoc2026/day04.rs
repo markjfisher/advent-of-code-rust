@@ -18,30 +18,29 @@ pub fn part1(input: &str) -> u32 {
             // It's simply faster to start at 1, and increment
             // let mut candidate_len = line.chars().filter(|&c| c != '?').unique().count().max(1); // max(1) ensures that when it's all wildcards, we still have a candidate length of 1
 
-
             let mut candidate_len = 1;
-            let mut assigned = vec![None; line.len()];
+            let mut assigned = vec![b'?'; line.len()]; // use sentient for the unmarked value. happens to match the '?' value
             
             // repeat until we find a candidate length that works, this will always terminate.
             'candidate_loop: loop {
                 // iterate over the characters in the line, retaining their original indices
-                for (index, c) in line.chars().enumerate() {
-                    if c == '?' {
+                for (index, c) in line.bytes().enumerate() {
+                    if c == b'?' {
                         continue; // ignore wildcards
                     }
                     let pos = index % candidate_len;
                     match assigned[pos] {
-                        None => {
+                        b'?' => {
                             // Not seen before in this position, so assign it.
-                            assigned[pos] = Some(c);
+                            assigned[pos] = c;
                         }
-                        Some(existing) if existing == c => {
+                        existing if existing == c => {
                             // Continue if the colour is the same
                         }
-                        Some(_) => {
+                        _ => {
                             // For any other case, a conflict was found - we need to try the next candidate length
                             candidate_len += 1;
-                            assigned[..candidate_len].fill(None); // reset only the part of the vector that was used so far
+                            assigned[..candidate_len].fill(b'?'); // reset only the part of the vector that was used so far
                             continue 'candidate_loop; // break out of the for loop to try the next candidate length
                         }
                     }
