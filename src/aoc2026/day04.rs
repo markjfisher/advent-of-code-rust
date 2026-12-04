@@ -18,14 +18,10 @@ pub fn part1(input: &str) -> u32 {
             let line_len = line.len();
             // set candidate_length to the number of unique non-wildcard characters in the line
             let mut candidate_len = line.chars().filter(|&c| c != '?').unique().count().max(1); // max(1) ensures that when it's all wildcards, we still have a candidate length of 1
-
             let mut assigned = vec![None; line_len];
             
             // repeat until we find a candidate length that works, this will always terminate.
-            let mut found_candidate = false;
-
-            while !found_candidate {
-                found_candidate = true;
+            'candidate_loop: loop {
                 // iterate over the characters in the line, retaining their original indices
                 for (index, c) in line.chars().enumerate() {
                     if c == '?' {
@@ -41,17 +37,16 @@ pub fn part1(input: &str) -> u32 {
                         }
                         Some(_) => {
                             // Conflict found - we need to try the next candidate length
-                            found_candidate = false;
                             candidate_len += 1;
-                            assigned = vec![None; line_len];
-                            break; // break out of the for loop to try the next candidate length
+                            assigned[..candidate_len].fill(None);
+                            continue 'candidate_loop; // break out of the for loop to try the next candidate length
                         }
                     }
                 }
+                break 'candidate_loop candidate_len as u32;
 
             }
 
-            candidate_len as u32
         })
         .sum()
 
