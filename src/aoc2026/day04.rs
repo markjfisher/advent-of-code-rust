@@ -23,12 +23,10 @@ pub fn part1(input: &str) -> u32 {
             
             // repeat until we find a candidate length that works, this will always terminate.
             'candidate_loop: loop {
-                // iterate over the characters in the line, retaining their original indices
-                for (index, c) in line.bytes().enumerate() {
+                for (c, pos) in line.bytes().zip((0..candidate_len).cycle()) {
                     if c == b'?' {
                         continue; // ignore wildcards
                     }
-                    let pos = index % candidate_len;
                     match assigned[pos] {
                         b'?' => {
                             // Not seen before in this position, so assign it.
@@ -44,6 +42,7 @@ pub fn part1(input: &str) -> u32 {
                             continue 'candidate_loop; // break out of the for loop to try the next candidate length
                         }
                     }
+
                 }
                 break 'candidate_loop candidate_len as u32;
 
