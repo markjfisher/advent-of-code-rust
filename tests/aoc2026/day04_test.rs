@@ -1,16 +1,47 @@
 use aoc::aoc2026::day04::*;
 
 const EXAMPLE: &str = "\
-XXX";
+rgbrgbrgbr
+?rv
+o??v???y
+??bg?v??
+??b?????
+???";
+
+const EXAMPLE2: &str = "\
+rro??
+?g
+?g???
+??r?????
+??g?
+??
+yy?v?o
+???v
+b?g??
+?y??v?or
+????r?o
+??
+?????
+?r??v?r";
 
 #[test]
-fn part1_test() {
+fn part1_test_individual_lines() {
+    assert_eq!(part1(&parse("rgbrgbrgbr")), 3);
+    assert_eq!(part1(&parse("?rv")), 2);
+    assert_eq!(part1(&parse("o??v???y")), 5);
+    assert_eq!(part1(&parse("??bg?v??")), 4);
+    assert_eq!(part1(&parse("??b?????")), 1);
+    assert_eq!(part1(&parse("???")), 1);
+}
+
+#[test]
+fn part1_test_multi_lines() {
     let input = parse(EXAMPLE);
-    assert_eq!(part1(&input), 123);
+    assert_eq!(part1(&input), 16);
 }
 
 #[test]
 fn part2_test() {
-    let input = parse(EXAMPLE);
-    assert_eq!(part2(&input), 456);
+    let input = parse(EXAMPLE2);
+    assert_eq!(part2(&input), 16);
 }
