@@ -8,8 +8,8 @@ pub fn part1(input: &Microwave) -> u64 {
     input.reachable_values(3).iter().sum()
 }
 
-pub fn part2(_input: &Microwave) -> u64 {
-    456
+pub fn part2(input: &Microwave) -> u64 {
+    input.all_reachable_values(9999).iter().sum()
 }
 
 pub struct Microwave {
@@ -28,6 +28,24 @@ impl From<&str> for Microwave {
 }
 
 impl Microwave {
+    /// Returns every reachable display value, up to and including `max_display`,
+    /// with no limit on the number of button presses.
+    pub fn all_reachable_values(&self, max_display: u64) -> FastSet<u64> {
+        let mut visited = FastSet::from_iter([0]);
+        let mut frontier = vec![0];
+
+        while !frontier.is_empty() {
+            frontier = frontier
+                .into_iter()
+                .flat_map(|display| self.next_values(display, Some(max_display)))
+                // insert has the nice property that if there was an insertion, it returns true, i.e. new nodes
+                .filter(|&value| visited.insert(value))
+                .collect();
+        }
+
+        visited
+    }
+
     fn reachable_values(&self, max_presses: usize) -> FastSet<u64> {
         let mut visited = FastSet::new();
         let mut frontier = vec![0];
@@ -37,7 +55,8 @@ impl Microwave {
         for _ in 0..max_presses {
             frontier = frontier
                 .into_iter()
-                .flat_map(|display| self.next_values(display))
+                .flat_map(|display| self.next_values(display, None))
+                // insert has the nice property that if there was an insertion, it returns true, i.e. new nodes
                 .filter(|&value| visited.insert(value))
                 .collect();
 
@@ -49,10 +68,17 @@ impl Microwave {
         visited
     }
 
-    fn next_values(&self, display: u64) -> impl Iterator<Item = u64> + '_ {
+    fn next_values(&self, display: u64, max_display: Option<u64>) -> impl Iterator<Item = u64> + '_ {
        self.buttons
            .iter()
-           .map(move |button| button.apply(display))
+           .map(move |button| {
+                let new_value = button.apply(display);
+                if max_display.is_some_and(|max| new_value > max) {
+                    display
+                } else {
+                    new_value
+                }
+            })
     }
 }
 
@@ -192,6 +218,40 @@ mod tests {
 
 
     #[test]
+    fn test_all_reachable_values() {
+        let microwave = Microwave::from("[9] [*9]");
+
+        assert_eq!(
+            microwave.all_reachable_values(999),
+            FastSet::from_iter([0, 9, 81, 99, 729, 819, 891, 999]),
+        );
+    }
+
+    #[test]
+    fn test_all_reachable_values_full_display_range() {
+        let microwave = Microwave::from("[0] [1] [2] [3] [4] [5] [6] [7] [8] [9]");
+
+        assert_eq!(microwave.all_reachable_values(99), FastSet::from_iter(0..=99));
+    }
+
+    #[test]
+    fn test_all_reachable_values_cycle() {
+        let microwave = Microwave::from("[0->1] [1->0] [0->1]");
+
+        assert_eq!(microwave.all_reachable_values(99), FastSet::from_iter([0, 1]));
+    }
+
+    #[test]
+    fn test_all_reachable_values_no_buttons() {
+        assert_eq!(Microwave::from("").all_reachable_values(99), FastSet::from_iter([0]));
+    }
+
+    #[test]
+    fn test_all_reachable_values_zero_limit() {
+        assert_eq!(Microwave::from("[9]").all_reachable_values(0), FastSet::from_iter([0]));
+    }
+
+    #[test]
     fn test_no_presses() {
         let microwave = Microwave::from("[9] [*9] [bksp]");
         let values = microwave.reachable_values(0);
@@ -227,10 +287,21 @@ mod tests {
     }
 
     #[test]
-    fn test_next_values() {
+    fn test_next_values_max_display() {
         let microwave = Microwave::from("[9] [*9] [bksp]");
 
-        let values: Vec<_> = microwave.next_values(9).collect();
+        let values: Vec<_> = microwave.next_values(9, Some(81)).collect();
+
+        // Appending 9 exceeds the limit and leaves the display unchanged;
+        // multiplying by 9 reaches the limit exactly and is allowed.
+        assert_eq!(values, vec![9, 81, 0]);
+    }
+
+    #[test]
+    fn test_next_values_p1() {
+        let microwave = Microwave::from("[9] [*9] [bksp]");
+
+        let values: Vec<_> = microwave.next_values(9, None).collect();
 
         assert_eq!(values, vec![99, 81, 0]);
     }
