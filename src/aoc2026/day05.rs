@@ -4,11 +4,11 @@ pub fn parse(input: &str) -> Microwave {
     input.into()        // uses the "From" trait of Microwave which provides an "into()" method that calls from()
 }
 
-pub fn part1(_input: &Microwave) -> u32 {
-    123
+pub fn part1(input: &Microwave) -> u64 {
+    input.reachable_values(3).iter().sum()
 }
 
-pub fn part2(_input: &Microwave) -> u32 {
+pub fn part2(_input: &Microwave) -> u64 {
     456
 }
 
@@ -35,11 +35,15 @@ impl Microwave {
         visited.insert(0);
 
         for _ in 0..max_presses {
-            // Generate the next frontier from the current frontier.
-            // Apply each available button.
-            // Only retain newly discovered values.
-            // Replace the current frontier.
-            
+            frontier = frontier
+                .into_iter()
+                .flat_map(|display| self.next_values(display))
+                .filter(|&value| visited.insert(value))
+                .collect();
+
+            if frontier.is_empty() {
+                break;
+            }
         }
 
         visited
@@ -206,6 +210,20 @@ mod tests {
         assert!(values.contains(&9));
         assert!(values.contains(&81));
         assert!(values.contains(&99));
+    }
+
+    #[test]
+    fn test_no_buttons() {
+        let microwave = Microwave::from("");
+
+        assert_eq!(microwave.reachable_values(10), FastSet::from_iter([0]));
+    }
+
+    #[test]
+    fn test_reachable_values_cycle() {
+        let microwave = Microwave::from("[0->1] [1->0] [0->1]");
+
+        assert_eq!(microwave.reachable_values(10), FastSet::from_iter([0, 1]));
     }
 
     #[test]

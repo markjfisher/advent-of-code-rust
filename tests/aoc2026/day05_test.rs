@@ -1,16 +1,16 @@
 use aoc::aoc2026::day05::*;
 
 const EXAMPLE: &str = "\
-XXX";
+[9] [*9] [/2] [1->9] [oct] [bksp]";
 
 #[test]
 fn part1_test() {
     let input = parse(EXAMPLE);
-    assert_eq!(part1(&input), 123);
+    assert_eq!(part1(&input), 4268);
 }
 
 #[test]
 fn part2_test() {
     let input = parse(EXAMPLE);
-    assert_eq!(part2(&input), 456);
+    assert_eq!(part2(&input), 35332647);
 }
