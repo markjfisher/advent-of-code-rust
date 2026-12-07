@@ -110,6 +110,25 @@ pub fn solve(equations: &[Vec<Frac>], variables: usize) -> Solution {
         equations.iter().all(|row| row.len() == variables + 1),
         "Each equation must have one coefficient per variable and one RHS"
     );
+    solve_many(equations, variables, 1).remove(0)
+}
+
+/// Solve several right-hand sides with one elimination of the shared coefficients.
+/// Rows contain `variables` coefficients followed by `rhs_count` RHS entries.
+/// Returns one independently classified solution per RHS, in input order.
+/// A contradiction in one RHS does not invalidate the others.
+///
+/// Panics if `rhs_count` is zero or any row has the wrong length.
+/// For example, `[1, 1, 5, 8]` represents `a+b=5` in the first system and
+/// `a+b=8` in the second; these systems have separate variable values.
+pub fn solve_many(equations: &[Vec<Frac>], variables: usize, rhs_count: usize) -> Vec<Solution> {
+    assert!(rhs_count > 0, "At least one RHS is required");
+    assert!(
+        equations
+            .iter()
+            .all(|row| row.len() == variables + rhs_count),
+        "Each equation must have one coefficient per variable and rhs_count RHS entries"
+    );
     let mut rows = equations.to_vec();
     let mut pivots = Vec::new();
 
@@ -133,28 +152,11 @@ pub fn solve(equations: &[Vec<Frac>], variables: usize) -> Solution {
             if r == pivot_row || factor.is_zero() {
                 continue;
             }
-            for c in column..=variables {
+            for c in column..variables + rhs_count {
                 row[c] = row[c] - factor * pivot[c];
             }
         }
         pivots.push(column);
-    }
-
-    // An equation such as 0*x + 0*y = 3 cannot be satisfied.
-    if rows
-        .iter()
-        .any(|row| row[..variables].iter().all(Frac::is_zero) && !row[variables].is_zero())
-    {
-        return Solution::Inconsistent;
-    }
-
-    // Set free variables to zero to obtain one particular solution.
-    let mut particular = vec![Frac::zero(); variables];
-    for (r, &column) in pivots.iter().enumerate() {
-        particular[column] = rows[r][variables];
-    }
-    if pivots.len() == variables {
-        return Solution::Unique(particular);
     }
 
     // Increase each free variable by one, adjusting pivot variables so that
@@ -168,7 +170,31 @@ pub fn solve(equations: &[Vec<Frac>], variables: usize) -> Solution {
         }
         basis.push(direction);
     }
-    Solution::Infinite { particular, basis }
+    (variables..variables + rhs_count)
+        .map(|rhs| {
+            // A zero coefficient row may contradict some RHSs but not others.
+            if rows
+                .iter()
+                .any(|row| row[..variables].iter().all(Frac::is_zero) && !row[rhs].is_zero())
+            {
+                return Solution::Inconsistent;
+            }
+            // Set free variables to zero to obtain a particular solution for this RHS.
+            let mut particular = vec![Frac::zero(); variables];
+            for (r, &column) in pivots.iter().enumerate() {
+                particular[column] = rows[r][rhs];
+            }
+            if pivots.len() == variables {
+                Solution::Unique(particular)
+            } else {
+                // The nullspace is shared by all RHSs; only the particular values differ.
+                Solution::Infinite {
+                    particular,
+                    basis: basis.clone(),
+                }
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -186,6 +212,83 @@ mod tests {
         for (&a, &b) in actual.iter().zip(expected) {
             assert!((a - b).is_zero(), "Expected {b:?}, got {a:?}");
         }
+    }
+
+    #[test]
+    fn multiple_rhs_unique_with_pivot_swap() {
+        // Coefficients require a row swap. RHSs yield (1/2,1/2), (2,2), (-1,0).
+        let equations = matrix(&[[0, 2, 1, 4, 0], [3, 1, 2, 8, -3]]);
+        let results = solve_many(&equations, 2, 3);
+        let expected = [
+            vec![Frac::new(1, 2), Frac::new(1, 2)],
+            vec![Frac::from_i64(2), Frac::from_i64(2)],
+            vec![Frac::from_i64(-1), Frac::zero()],
+        ];
+        assert_eq!(results.len(), 3);
+        for (rhs, (result, expected)) in results.iter().zip(&expected).enumerate() {
+            let Solution::Unique(values) = result else {
+                panic!("Expected unique solution")
+            };
+            assert_values(values, expected);
+            let single: Vec<_> = equations
+                .iter()
+                .map(|row| vec![row[0], row[1], row[2 + rhs]])
+                .collect();
+            let Solution::Unique(independent) = solve(&single, 2) else {
+                panic!("Expected unique solution")
+            };
+            assert_values(values, &independent);
+        }
+    }
+
+    #[test]
+    fn multiple_rhs_classifies_consistency_independently() {
+        let results = solve_many(&matrix(&[[1, 1, 5, 5], [2, 2, 10, 11]]), 2, 2);
+        assert_eq!(results.len(), 2);
+        let Solution::Infinite { particular, basis } = &results[0] else {
+            panic!("Expected infinite solutions")
+        };
+        assert_values(particular, &matrix(&[[5, 0]])[0]);
+        assert_values(&basis[0], &matrix(&[[-1, 1]])[0]);
+        assert!(matches!(results[1], Solution::Inconsistent));
+    }
+
+    #[test]
+    fn multiple_rhs_shares_nullspace_but_has_different_particular_values() {
+        let results = solve_many(&matrix(&[[0, 2, 4, 6, 10]]), 3, 2);
+        for (result, value) in results.iter().zip([3, 5]) {
+            let Solution::Infinite { particular, basis } = result else {
+                panic!("Expected infinite solutions")
+            };
+            assert_values(particular, &matrix(&[[0, value, 0]])[0]);
+            assert_eq!(basis.len(), 2);
+            assert_values(&basis[0], &matrix(&[[1, 0, 0]])[0]);
+            assert_values(&basis[1], &matrix(&[[0, -2, 1]])[0]);
+        }
+    }
+
+    #[test]
+    fn multiple_rhs_empty_systems() {
+        let results = solve_many(&[], 2, 3);
+        assert_eq!(results.len(), 3);
+        for result in results {
+            assert_eq!(result.summary().unwrap().degrees_of_freedom, 2);
+        }
+        let results = solve_many(&matrix(&[[0, 1]]), 0, 2);
+        assert!(matches!(&results[0], Solution::Unique(values) if values.is_empty()));
+        assert!(matches!(results[1], Solution::Inconsistent));
+    }
+
+    #[test]
+    #[should_panic(expected = "At least one RHS is required")]
+    fn rejects_zero_rhs() {
+        solve_many(&[], 2, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "rhs_count RHS entries")]
+    fn rejects_malformed_multiple_rhs_rows() {
+        solve_many(&matrix(&[[1, 2, 3]]), 2, 2);
     }
 
     #[test]

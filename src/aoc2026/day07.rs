@@ -45,9 +45,13 @@ impl<'a> TreasureMap<'a> {
         let target = *columns.get(name)
             .expect("Requested location does not occur in the constraints");
 
-        let x = self.solve_coordinate(name, target, &names, &columns, "x", |point| point.x);
-        let y = self.solve_coordinate(name, target, &names, &columns, "y", |point| point.y);
-        Point::new(x, y)
+        let equations = self.equations_for_coordinates(&names, &columns);
+        let solutions = gauss::solve_many(&equations, names.len(), 2);
+        Self::debug_solution_summary(name, &solutions, equations.len(), names.len());
+        Point::new(
+            Self::resolved_coordinate(name, target, &solutions[0]),
+            Self::resolved_coordinate(name, target, &solutions[1]),
+        )
     }
 
     /// Express relationships as exact real-valued constraints, one axis at a time.
@@ -125,18 +129,17 @@ impl<'a> TreasureMap<'a> {
         names
     }
 
-    /// Translate relationships into augmented rows for one coordinate axis.
-    fn equations_for_axis(
+    /// Translate relationships into shared coefficients followed by x and y RHSs.
+    fn equations_for_coordinates(
         &self,
         names: &[&str],
         columns: &FastMap<&str, usize>,
-        coordinate: fn(Point) -> i32,
     ) -> Vec<Vec<Frac>> {
         let mut equations = Vec::new();
         for &subject in names {
             let Some(locations) = self.locations.get(subject) else { continue };
             for location in locations {
-                let mut row = vec![Frac::zero(); names.len() + 1];
+                let mut row = vec![Frac::zero(); names.len() + 2];
                 let mut add = |symbol: &str, coefficient| {
                     let column = columns[symbol];
                     row[column] = row[column] + Frac::from_i64(coefficient);
@@ -144,7 +147,7 @@ impl<'a> TreasureMap<'a> {
                 let rhs = match *location {
                     At(point) => {
                         // e.g. "A is at 100,200" becomes
-                        // A = (100, 200), but we only use the current axis
+                        // A = (100, 200), contributing a RHS for each axis
                         add(subject, 1);
                         point
                     }
@@ -166,42 +169,36 @@ impl<'a> TreasureMap<'a> {
                         Point::new(0, 0)
                     }
                 };
-                // Depending on which coordinate we are doing at the moment, assign the "value" part to the equations.
-                row[names.len()] = Frac::from_i64(i64::from(coordinate(rhs)));
+                // Both axes share the coefficients; their values occupy the last two columns.
+                row[names.len()] = Frac::from_i64(i64::from(rhs.x));
+                row[names.len() + 1] = Frac::from_i64(i64::from(rhs.y));
                 equations.push(row);
             }
         }
         equations
     }
 
-    /// Solve one axis and require a unique integer value for the target.
-    fn solve_coordinate(
-        &self,
-        name: &str,
-        target: usize,
-        names: &[&str],
-        columns: &FastMap<&str, usize>,
-        axis: &str,
-        coordinate: fn(Point) -> i32,
-    ) -> i32 {
-        let equations = self.equations_for_axis(names, columns, coordinate);
-        let solution = gauss::solve(&equations, names.len());
-        // Enable with AOC_DAY07_DEBUG=1; normal puzzle output stays on stdout.
-        if std::env::var_os("AOC_DAY07_DEBUG").is_some() {
-            match solution.summary() {
-                Some(summary) => eprintln!(
-                    "day07 {name}.{axis}: {} equations, {} variables, rank {}, \
-                     {} degrees of freedom, {} fixed, {} varying, {} redundant equations",
-                    equations.len(), summary.variables, summary.rank,
-                    summary.degrees_of_freedom, summary.fixed_count(),
-                    summary.varying_count(), equations.len() - summary.rank,
-                ),
-                None => eprintln!(
-                    "day07 {name}.{axis}: inconsistent system ({} equations, {} variables)",
-                    equations.len(), names.len(),
-                ),
-            }
+    /// Print shared matrix statistics once, rather than once per coordinate.
+    fn debug_solution_summary(name: &str, solutions: &[gauss::Solution], equations: usize, variables: usize) {
+        if std::env::var_os("AOC_DAY07_DEBUG").is_none() {
+            return;
         }
+        if solutions.iter().any(|solution| matches!(solution, gauss::Solution::Inconsistent)) {
+            eprintln!("day07 {name}: inconsistent coordinates (x={}, y={})",
+                matches!(solutions[0], gauss::Solution::Inconsistent),
+                matches!(solutions[1], gauss::Solution::Inconsistent));
+        } else if let Some(summary) = solutions[0].summary() {
+            eprintln!(
+                "day07 {name}.(x,y): {equations} equations, {variables} variables, 2 RHSs, rank {}, \
+                 {} degrees of freedom per axis, {} fixed, {} varying, {} redundant equations",
+                summary.rank, summary.degrees_of_freedom, summary.fixed_count(),
+                summary.varying_count(), equations - summary.rank,
+            );
+        }
+    }
+
+    /// Require a unique integer value for the target in one solved RHS.
+    fn resolved_coordinate(name: &str, target: usize, solution: &gauss::Solution) -> i32 {
         assert!(!matches!(solution, gauss::Solution::Inconsistent), "Inconsistent location constraints");
         let value = solution.fixed_value(target)
             .unwrap_or_else(|| panic!("Cannot resolve {name}: coordinate is not uniquely determined"));
@@ -314,7 +311,7 @@ mod tests {
         let columns: FastMap<_, _> = names.iter().enumerate()
             .map(|(column, &name)| (name, column)).collect();
 
-        // In sorted subject order, the augmented matrices are:
+        // In sorted subject order, the augmented matrix with two RHS columns is:
         //
         //       A   B   M   X | RHS x | RHS y
         //      ---------------+-------+------
@@ -324,25 +321,24 @@ mod tests {
         //
         // R3 - R1 eliminates the unknown endpoints: 2X - 2M = 0.
         // Substituting R2 gives X.x = 12 and X.y = 8.
-        for (coordinate, expected) in [
-            ((|p: Point| p.x) as fn(Point) -> i32, 12),
-            ((|p: Point| p.y) as fn(Point) -> i32, 8),
-        ] {
-            let equations = map.equations_for_axis(&names, &columns, coordinate);
-            let expected_rows = [
-                [-1, -1, 2, 0, 0],
-                [0, 0, 1, 0, expected],
-                [-1, -1, 0, 2, 0],
-            ];
-            assert_eq!(equations.len(), expected_rows.len());
-            for (row, expected_row) in equations.iter().zip(expected_rows) {
-                assert_eq!(row.len(), expected_row.len());
-                for (&value, expected_value) in row.iter().zip(expected_row) {
-                    assert!((value - Frac::from_i64(expected_value)).is_zero());
-                }
+        let equations = map.equations_for_coordinates(&names, &columns);
+        let expected_rows = [
+            [-1, -1, 2, 0, 0, 0],
+            [0, 0, 1, 0, 12, 8],
+            [-1, -1, 0, 2, 0, 0],
+        ];
+        assert_eq!(equations.len(), expected_rows.len());
+        for (row, expected_row) in equations.iter().zip(expected_rows) {
+            assert_eq!(row.len(), expected_row.len());
+            for (&value, expected_value) in row.iter().zip(expected_row) {
+                assert!((value - Frac::from_i64(expected_value)).is_zero());
             }
+        }
 
-            let solution = gauss::solve(&equations, names.len());
+        // Eliminate coefficients once, applying each row operation to BOTH RHSs.
+        let solutions = gauss::solve_many(&equations, names.len(), 2);
+        assert_eq!(solutions.len(), 2);
+        for (solution, expected) in solutions.iter().zip([12, 8]) {
             // A + B is fixed, but A and B individually are not. For example,
             // A=(0,0), B=(24,16) and A=(2,4), B=(22,12) both work.
             // Infinite solutions for the whole system can still fix X uniquely.
