@@ -17,8 +17,7 @@ fn part1_test() {
 }
 
 #[test]
-#[ignore = "Part 2 is not implemented yet"]
 fn part2_test() {
-    let input = parse(EXAMPLE);
-    assert_eq!(part2(&input), "456");
+    let input = parse("X is +20,-59 from FRG\nQTVQCJ is +20,-59 from FRG\nQTVQCJ is between A and B\nA is at 10,20\nB is at 30,40");
+    assert_eq!(part2(&input), "20,30");
 }

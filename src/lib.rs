@@ -22,7 +22,7 @@ macro_rules! library {
 }
 
 library!(util "Utility modules to handle common recurring Advent of Code patterns."
-    ansi, bitset, bronkerbosch, frac, grid, hash, heap, integer, iter, math, md5, parse, point, slice, thread, tomita
+    ansi, bitset, bronkerbosch, frac, gauss, grid, hash, heap, integer, iter, math, md5, parse, point, slice, thread, tomita
 );
 
 library!(aoc2015 "AOC 2015"

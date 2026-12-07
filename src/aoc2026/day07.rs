@@ -1,5 +1,6 @@
 use crate::aoc2026::day07::Location::{At, Between, Relative};
 use crate::util::point::Point;
+use crate::util::{frac::Frac, gauss};
 use crate::util::{hash::{FastMap}};
 
 pub fn parse<'a>(input: &'a str) -> TreasureMap<'a> {
@@ -37,7 +38,105 @@ impl<'a> TreasureMap<'a> {
         }
     }
 
-    pub fn solve_p2(&self, _name: &str) -> Point { Point::new(0, 0) }
+    pub fn solve_p2(&self, name: &str) -> Point {
+        let names = self.variable_names();
+        let columns: FastMap<_, _> = names.iter().enumerate()
+            .map(|(column, &symbol)| (symbol, column)).collect();
+        let target = *columns.get(name)
+            .expect("Requested location does not occur in the constraints");
+
+        let x = self.solve_coordinate(name, target, &names, &columns, |point| point.x);
+        let y = self.solve_coordinate(name, target, &names, &columns, |point| point.y);
+        Point::new(x, y)
+    }
+
+    /// Every named location is a variable, including reference-only names.
+    fn variable_names(&self) -> Vec<&'a str> {
+        let mut names = Vec::new();
+        for (&subject, locations) in &self.locations {
+            names.push(subject);
+
+            // extract any named location from the rules. At offers nothing, but Relative has 1 var, and Between has 2.
+            for location in locations {
+                match *location {
+                    At(_) => {},
+                    Relative(reference, _) => names.push(reference),
+                    Between(a, b) => names.extend([a, b]),
+                }
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// Translate relationships into augmented rows for one coordinate axis.
+    fn equations_for_axis(
+        &self,
+        names: &[&str],
+        columns: &FastMap<&str, usize>,
+        coordinate: fn(Point) -> i32,
+    ) -> Vec<Vec<Frac>> {
+        let mut equations = Vec::new();
+        for &subject in names {
+            let Some(locations) = self.locations.get(subject) else { continue };
+            for location in locations {
+                let mut row = vec![Frac::zero(); names.len() + 1];
+                let mut add = |symbol: &str, coefficient| {
+                    let column = columns[symbol];
+                    row[column] = row[column] + Frac::from_i64(coefficient);
+                };
+                let rhs = match *location {
+                    At(point) => {
+                        // e.g. "A is at 100,200" becomes
+                        // A = (100, 200), but we only use the current axis
+                        add(subject, 1);
+                        point
+                    }
+                    Relative(reference, offset) => {
+                        // e.g. "C is -91,+60 from D" becomes
+                        // C - D = (-91,60)
+                        // i.e. "subject - reference = offset"
+                        add(subject, 1);
+                        add(reference, -1);
+                        offset
+                    }
+                    Between(a, b) => {
+                        // e.g. "A is between B and C" becomes
+                        // 2A - B - C = 0, because A is midpoint of B and C.
+                        // i.e. "2*subject - a - b = 0" (exact midpoint).
+                        add(subject, 2);
+                        add(a, -1);
+                        add(b, -1);
+                        Point::new(0, 0)
+                    }
+                };
+                // Depending on which coordinate we are doing at the moment, assign the "value" part to the equations.
+                row[names.len()] = Frac::from_i64(i64::from(coordinate(rhs)));
+                equations.push(row);
+            }
+        }
+        equations
+    }
+
+    /// Solve one axis and require a unique integer value for the target.
+    fn solve_coordinate(
+        &self,
+        name: &str,
+        target: usize,
+        names: &[&str],
+        columns: &FastMap<&str, usize>,
+        coordinate: fn(Point) -> i32,
+    ) -> i32 {
+        let equations = self.equations_for_axis(names, columns, coordinate);
+        let solution = gauss::solve(&equations, names.len());
+        assert!(!matches!(solution, gauss::Solution::Inconsistent), "Inconsistent location constraints");
+        let value = solution.fixed_value(target)
+            .unwrap_or_else(|| panic!("Cannot resolve {name}: coordinate is not uniquely determined"));
+        assert!(value.is_integer(), "Location {name} has a non-integer coordinate");
+        i32::try_from(value.to_i64()).expect("Coordinate does not fit in a Point")
+    }
+
 }
 
 impl<'a> From<&'a str> for TreasureMap<'a> {
@@ -84,6 +183,130 @@ impl<'a> From<&'a str> for TreasureMap<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_solve_p2_combines_constraints_with_unknown_endpoints() {
+        // A -------- X = M -------- B
+        //             (12, 8)
+        //
+        // Both names describe the same midpoint. Neither endpoint has a known
+        // position, so evaluating each relationship independently cannot find X.
+        let map = TreasureMap::from("X is between A and B\nM is between A and B\nM is at 12,8");
+
+        // References A and B still need columns, even without defining lines.
+        let names = map.variable_names();
+        assert_eq!(names, vec!["A", "B", "M", "X"]);
+        let columns: FastMap<_, _> = names.iter().enumerate()
+            .map(|(column, &name)| (name, column)).collect();
+
+        // In sorted subject order, the augmented matrices are:
+        //
+        //       A   B   M   X | RHS x | RHS y
+        //      ---------------+-------+------
+        // R1   -1  -1   2   0 |   0   |   0    2M - A - B = 0
+        // R2    0   0   1   0 |  12   |   8     M = (12, 8)
+        // R3   -1  -1   0   2 |   0   |   0    2X - A - B = 0
+        //
+        // R3 - R1 eliminates the unknown endpoints: 2X - 2M = 0.
+        // Substituting R2 gives X.x = 12 and X.y = 8.
+        for (coordinate, expected) in [
+            ((|p: Point| p.x) as fn(Point) -> i32, 12),
+            ((|p: Point| p.y) as fn(Point) -> i32, 8),
+        ] {
+            let equations = map.equations_for_axis(&names, &columns, coordinate);
+            let expected_rows = [
+                [-1, -1, 2, 0, 0],
+                [0, 0, 1, 0, expected],
+                [-1, -1, 0, 2, 0],
+            ];
+            assert_eq!(equations.len(), expected_rows.len());
+            for (row, expected_row) in equations.iter().zip(expected_rows) {
+                assert_eq!(row.len(), expected_row.len());
+                for (&value, expected_value) in row.iter().zip(expected_row) {
+                    assert!((value - Frac::from_i64(expected_value)).is_zero());
+                }
+            }
+
+            let solution = gauss::solve(&equations, names.len());
+            // A + B is fixed, but A and B individually are not. For example,
+            // A=(0,0), B=(24,16) and A=(2,4), B=(22,12) both work.
+            // Infinite solutions for the whole system can still fix X uniquely.
+            assert!(matches!(solution, gauss::Solution::Infinite { .. }));
+            assert!(solution.fixed_value(columns["A"]).is_none());
+            assert!(solution.fixed_value(columns["B"]).is_none());
+            assert_eq!(solution.fixed_value(columns["M"]).unwrap().to_i64(), expected);
+            assert_eq!(solution.fixed_value(columns["X"]).unwrap().to_i64(), expected);
+        }
+
+        assert_eq!(map.solve_p2("X"), Point::new(12, 8));
+    }
+
+    #[test]
+    fn test_solve_p2_accumulates_repeated_variables() {
+        let map = TreasureMap::from("X is between A and A\nA is at 3,7\nX is +0,+0 from X");
+        assert_eq!(map.solve_p2("X"), Point::new(3, 7));
+    }
+
+    #[test]
+    #[should_panic(expected = "Inconsistent location constraints")]
+    fn test_solve_p2_rejects_contradictions() {
+        TreasureMap::from("X is at 1,2\nX is at 1,3").solve_p2("X");
+    }
+
+    #[test]
+    #[should_panic(expected = "non-integer coordinate")]
+    fn test_solve_p2_rejects_fractional_coordinate() {
+        TreasureMap::from("X is between A and B\nA is at 0,0\nB is at 1,2").solve_p2("X");
+    }
+
+    #[test]
+    fn test_solve_p2_absolute_and_relative() {
+        let map = TreasureMap::from("A is at 10,20\nB is +3,-5 from A");
+        assert_eq!(map.solve_p2("A"), Point::new(10, 20));
+        assert_eq!(map.solve_p2("B"), Point::new(13, 15));
+
+        let map = TreasureMap::from("B is at 13,15\nB is +3,-5 from A");
+        assert_eq!(map.solve_p2("A"), Point::new(10, 20));
+    }
+
+    #[test]
+    fn test_solve_p2_between_in_each_direction() {
+        for (input, target, expected) in [
+            ("M is between A and B\nA is at -6,2\nB is at 10,8", "M", Point::new(2, 5)),
+            ("M is between A and B\nM is at 2,5\nB is at 10,8", "A", Point::new(-6, 2)),
+            ("M is between A and B\nM is at 2,5\nA is at -6,2", "B", Point::new(10, 8)),
+        ] {
+            assert_eq!(TreasureMap::from(input).solve_p2(target), expected);
+        }
+    }
+
+    #[test]
+    fn test_solve_p2_repeated_constraints_and_reference_only_name() {
+        let input = "X is +20,-59 from FRG\nQTVQCJ is +20,-59 from FRG\nQTVQCJ is between NWRD and QJNBV\nNWRD is at 10,20\nQJNBV is at 30,40";
+        for data in [input.to_string(), input.lines().rev().collect::<Vec<_>>().join("\n")] {
+            let map = TreasureMap::from(data.as_str());
+            assert_eq!(map.solve_p2("FRG"), Point::new(0, 89));
+            assert_eq!(map.solve_p2("X"), Point::new(20, 30));
+        }
+    }
+
+    #[test]
+    fn test_solve_p2_ignores_unresolved_unrelated_constraints() {
+        let map = TreasureMap::from("X is at 1,2\nA is +1,-1 from B\nB is -1,+1 from A");
+        assert_eq!(map.solve_p2("X"), Point::new(1, 2));
+    }
+
+    #[test]
+    #[should_panic(expected = "Cannot resolve X: coordinate is not uniquely determined")]
+    fn test_solve_p2_stops_on_unanchored_cycle() {
+        TreasureMap::from("X is +1,-1 from A\nA is -1,+1 from X").solve_p2("X");
+    }
+
+    #[test]
+    #[should_panic(expected = "Requested location does not occur in the constraints")]
+    fn test_solve_p2_stops_on_missing_target() {
+        TreasureMap::from("A is at 1,2").solve_p2("X");
+    }
 
     #[test]
     fn test_from_absolute_locations() {
