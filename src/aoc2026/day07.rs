@@ -50,6 +50,61 @@ impl<'a> TreasureMap<'a> {
         Point::new(x, y)
     }
 
+    /// Express relationships as exact real-valued constraints, one axis at a time.
+    /// Other locations may be fractional; only the requested Point must be integral.
+    pub fn solve_p2_z3(&self, name: &str) -> Point {
+        use z3::{ast::Real, SatResult, Solver};
+
+        let names = self.variable_names();
+        let solve_axis = |coordinate: fn(Point) -> i32| {
+            let solver = Solver::new();
+            let variables: FastMap<_, _> = names.iter()
+                .map(|&symbol| (symbol, Real::new_const(symbol)))
+                .collect();
+            let target = variables.get(name)
+                .expect("Requested location does not occur in the constraints");
+
+            for (&subject, locations) in &self.locations {
+                let subject = &variables[subject];
+                for location in locations {
+                    let constraint = match *location {
+                        At(point) => subject.eq(Real::from_rational(i64::from(coordinate(point)), 1)),
+                        Relative(reference, offset) => {
+                            subject.eq(&variables[reference] + Real::from_rational(i64::from(coordinate(offset)), 1))
+                        }
+                        // Express the exact midpoint without rounding.
+                        Between(a, b) => (subject * Real::from_rational(2, 1)).eq(&variables[a] + &variables[b]),
+                    };
+                    solver.assert(constraint);
+                }
+            }
+
+            match solver.check() {
+                SatResult::Sat => {},
+                SatResult::Unsat => panic!("Inconsistent location constraints"),
+                SatResult::Unknown => panic!("Z3 could not solve location constraints"),
+            }
+            let model = solver.get_model().expect("Expected a satisfying model");
+            let value = model.eval(target, true).expect("Expected target coordinate");
+
+            // A model supplies one possible answer. Prove the target is fixed by
+            // asking whether any solution can give it a different value.
+            solver.assert(target.eq(&value).not());
+            match solver.check() {
+                SatResult::Unsat => {},
+                SatResult::Sat => panic!("Cannot resolve {name}: coordinate is not uniquely determined"),
+                SatResult::Unknown => panic!("Z3 could not establish uniqueness for {name}"),
+            }
+
+            let (numerator, denominator) = value.as_rational()
+                .expect("Coordinate does not fit in an i64 fraction");
+            assert_eq!(denominator, 1, "Location {name} has a non-integer coordinate");
+            i32::try_from(numerator).expect("Coordinate does not fit in a Point")
+        };
+
+        Point::new(solve_axis(|p| p.x), solve_axis(|p| p.y))
+    }
+
     /// Every named location is a variable, including reference-only names.
     fn variable_names(&self) -> Vec<&'a str> {
         let mut names = Vec::new();
@@ -183,6 +238,49 @@ impl<'a> From<&'a str> for TreasureMap<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_solve_p2_z3_allows_fractional_intermediate_locations() {
+        // M=(1/2, 1/2), and M is also the midpoint of X and A.
+        // Thus X=(1,1), even though requiring every location to be integral
+        // would incorrectly make the entire system unsatisfiable.
+        let map = TreasureMap::from("A is at 0,0\nB is at 1,1\nM is between A and B\nM is between X and A");
+        assert_eq!(map.solve_p2_z3("X"), Point::new(1, 1));
+        assert_eq!(map.solve_p2_z3("X"), map.solve_p2("X"));
+    }
+
+    #[test]
+    fn test_solve_p2_z3_matches_gauss() {
+        for (input, name, expected) in [
+            ("X is between A and B\nM is between A and B\nM is at 12,8", "X", Point::new(12, 8)),
+            ("X is +20,-59 from FRG\nQTVQCJ is +20,-59 from FRG\nQTVQCJ is between A and B\nA is at 10,20\nB is at 30,40", "X", Point::new(20, 30)),
+            ("M is between A and B\nM is at 2,5\nB is at 10,8", "A", Point::new(-6, 2)),
+            ("M is between A and B\nM is at 2,5\nA is at -6,2", "B", Point::new(10, 8)),
+            ("X is between A and A\nA is at 3,7\nX is +0,+0 from X", "X", Point::new(3, 7)),
+        ] {
+            let map = TreasureMap::from(input);
+            assert_eq!(map.solve_p2_z3(name), expected);
+            assert_eq!(map.solve_p2_z3(name), map.solve_p2(name));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "coordinate is not uniquely determined")]
+    fn test_solve_p2_z3_rejects_ambiguous_target() {
+        TreasureMap::from("X is +1,-1 from A").solve_p2_z3("X");
+    }
+
+    #[test]
+    #[should_panic(expected = "Inconsistent location constraints")]
+    fn test_solve_p2_z3_rejects_contradictions() {
+        TreasureMap::from("X is at 1,2\nX is at 1,3").solve_p2_z3("X");
+    }
+
+    #[test]
+    #[should_panic(expected = "non-integer coordinate")]
+    fn test_solve_p2_z3_rejects_fractional_midpoint() {
+        TreasureMap::from("X is between A and B\nA is at 0,0\nB is at 1,2").solve_p2_z3("X");
+    }
 
     #[test]
     fn test_solve_p2_combines_constraints_with_unknown_endpoints() {
