@@ -88,6 +88,14 @@ impl Point {
         Point::new((self.x - other.x).signum(), (self.y - other.y).signum())
     }
 
+    // Returns the midpoint, truncating fractional coordinates toward zero.
+    #[inline]
+    #[must_use]
+    pub fn midpoint(self, other: Self) -> Self {
+        let sum = self + other;
+        Self::new(sum.x / 2, sum.y / 2)
+    }
+
     pub fn adjacent_with_diagonals(&self) -> Vec<Point> {
         DIAGONAL.iter().map(|&p| *self + p).collect()
     }
@@ -186,6 +194,25 @@ impl Ord for Point {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_midpoint() {
+        for (a, b, expected) in [
+            (Point::new(2, 4), Point::new(6, 10), Point::new(4, 7)),
+            (Point::new(-2, -4), Point::new(-6, -10), Point::new(-4, -7)),
+            (Point::new(-6, 4), Point::new(6, -4), ORIGIN),
+            (Point::new(3, -5), Point::new(3, -5), Point::new(3, -5)),
+        ] {
+            assert_eq!(a.midpoint(b), expected);
+            assert_eq!(b.midpoint(a), expected);
+        }
+    }
+
+    #[test]
+    fn test_midpoint_truncates_toward_zero() {
+        assert_eq!(Point::new(1, -1).midpoint(Point::new(2, -2)), Point::new(1, -1));
+        assert_eq!(ORIGIN.midpoint(Point::new(1, -1)), ORIGIN);
+    }
 
     #[test]
     fn test_adjacent_with_diagonals() {
