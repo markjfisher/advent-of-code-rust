@@ -45,8 +45,8 @@ impl<'a> TreasureMap<'a> {
         let target = *columns.get(name)
             .expect("Requested location does not occur in the constraints");
 
-        let x = self.solve_coordinate(name, target, &names, &columns, |point| point.x);
-        let y = self.solve_coordinate(name, target, &names, &columns, |point| point.y);
+        let x = self.solve_coordinate(name, target, &names, &columns, "x", |point| point.x);
+        let y = self.solve_coordinate(name, target, &names, &columns, "y", |point| point.y);
         Point::new(x, y)
     }
 
@@ -181,10 +181,27 @@ impl<'a> TreasureMap<'a> {
         target: usize,
         names: &[&str],
         columns: &FastMap<&str, usize>,
+        axis: &str,
         coordinate: fn(Point) -> i32,
     ) -> i32 {
         let equations = self.equations_for_axis(names, columns, coordinate);
         let solution = gauss::solve(&equations, names.len());
+        // Enable with AOC_DAY07_DEBUG=1; normal puzzle output stays on stdout.
+        if std::env::var_os("AOC_DAY07_DEBUG").is_some() {
+            match solution.summary() {
+                Some(summary) => eprintln!(
+                    "day07 {name}.{axis}: {} equations, {} variables, rank {}, \
+                     {} degrees of freedom, {} fixed, {} varying, {} redundant equations",
+                    equations.len(), summary.variables, summary.rank,
+                    summary.degrees_of_freedom, summary.fixed_count(),
+                    summary.varying_count(), equations.len() - summary.rank,
+                ),
+                None => eprintln!(
+                    "day07 {name}.{axis}: inconsistent system ({} equations, {} variables)",
+                    equations.len(), names.len(),
+                ),
+            }
+        }
         assert!(!matches!(solution, gauss::Solution::Inconsistent), "Inconsistent location constraints");
         let value = solution.fixed_value(target)
             .unwrap_or_else(|| panic!("Cannot resolve {name}: coordinate is not uniquely determined"));

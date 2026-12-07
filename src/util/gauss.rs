@@ -21,7 +21,52 @@ pub enum Solution {
     Inconsistent,
 }
 
+/// Properties of a consistent system. Rank counts independent equations, not
+/// individually fixed variables: `x + y = 5` has rank 1 but fixes neither value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SolutionSummary {
+    pub variables: usize,
+    pub rank: usize,
+    /// Number of independent parameters in the solution space (nullity).
+    pub degrees_of_freedom: usize,
+    /// Column indices whose values are identical in every solution.
+    pub fixed_variables: Vec<usize>,
+}
+
+impl SolutionSummary {
+    pub fn fixed_count(&self) -> usize {
+        self.fixed_variables.len()
+    }
+
+    /// Includes both free variables and pivot variables that depend on them.
+    pub fn varying_count(&self) -> usize {
+        self.variables - self.fixed_count()
+    }
+}
+
 impl Solution {
+    /// Summarize a consistent solution space without retaining the reduced matrix.
+    ///
+    /// For a consistent system with `m` input equations, `m - summary.rank`
+    /// equations were redundant. The original row count is not stored here.
+    /// `None` means there is no solution; `Inconsistent` does not retain enough
+    /// information to recover the matrix's rank or number of variables.
+    pub fn summary(&self) -> Option<SolutionSummary> {
+        let (variables, degrees_of_freedom) = match self {
+            Self::Unique(values) => (values.len(), 0),
+            Self::Infinite { particular, basis } => (particular.len(), basis.len()),
+            Self::Inconsistent => return None,
+        };
+        Some(SolutionSummary {
+            variables,
+            rank: variables - degrees_of_freedom,
+            degrees_of_freedom,
+            fixed_variables: (0..variables)
+                .filter(|&variable| self.fixed_value(variable).is_some())
+                .collect(),
+        })
+    }
+
     /// Returns a variable's value only if it is the same in every solution.
     /// Returns `None` for a free/dependent variable, an invalid index, or an
     /// inconsistent system.
@@ -144,6 +189,65 @@ mod tests {
     }
 
     #[test]
+    fn summary_distinguishes_rank_fixed_values_and_freedom() {
+        // x=y=7, while a+b=14: three independent equations, two fixed
+        // variables, two varying variables, but only ONE degree of freedom.
+        // Choosing a also determines b; they cannot vary independently.
+        let equations = matrix(&[
+            [2, 0, -1, -1, 0],
+            [0, 2, -1, -1, 0],
+            [0, 1, 0, 0, 7],
+            [0, 2, 0, 0, 14], // Redundant: twice the preceding equation.
+        ]);
+        let summary = solve(&equations, 4).summary().unwrap();
+        assert_eq!(
+            summary,
+            SolutionSummary {
+                variables: 4,
+                rank: 3,
+                degrees_of_freedom: 1,
+                fixed_variables: vec![0, 1],
+            }
+        );
+        assert_eq!(summary.fixed_count(), 2);
+        assert_eq!(summary.varying_count(), 2);
+        assert_eq!(equations.len() - summary.rank, 1);
+    }
+
+    #[test]
+    fn summary_of_unique_solution() {
+        let summary = solve(&matrix(&[[1, 1, 5], [1, -1, 1]]), 2)
+            .summary()
+            .unwrap();
+        assert_eq!(summary.rank, 2);
+        assert_eq!(summary.degrees_of_freedom, 0);
+        assert_eq!(summary.fixed_variables, vec![0, 1]);
+        assert_eq!(summary.varying_count(), 0);
+    }
+
+    #[test]
+    fn summary_of_unconstrained_and_empty_systems() {
+        let summary = solve(&[], 3).summary().unwrap();
+        assert_eq!(summary.variables, 3);
+        assert_eq!(summary.rank, 0);
+        assert_eq!(summary.degrees_of_freedom, 3);
+        assert_eq!(summary.fixed_count(), 0);
+        assert_eq!(summary.varying_count(), 3);
+
+        let summary = solve(&[], 0).summary().unwrap();
+        assert_eq!(summary.variables, 0);
+        assert_eq!(summary.rank, 0);
+        assert_eq!(summary.degrees_of_freedom, 0);
+        assert_eq!(summary.fixed_count(), 0);
+        assert_eq!(summary.varying_count(), 0);
+    }
+
+    #[test]
+    fn inconsistent_system_has_no_solution_space_summary() {
+        assert!(solve(&matrix(&[[1, 1], [1, 2]]), 1).summary().is_none());
+    }
+
+    #[test]
     fn unique_solution_with_row_swap_and_fraction() {
         let equations = matrix(&[[0, 2, 1], [3, 1, 2]]);
         let Solution::Unique(values) = solve(&equations, 2) else {
@@ -170,6 +274,11 @@ mod tests {
 
     #[test]
     fn redundant_equations_do_not_prevent_unique_solution() {
+        // x + y = 5
+        // 2x + 2y = 10
+        // x - y = 1
+        // 0x + 0y = 0
+        // from equations 1 and 3: 2x = 6 => x = 3, and 2y = 4 => y = 2
         let result = solve(&matrix(&[[1, 1, 5], [2, 2, 10], [1, -1, 1], [0, 0, 0]]), 2);
         assert!(matches!(result, Solution::Unique(_)));
         assert_eq!(result.fixed_value(0).unwrap().to_i64(), 3);
