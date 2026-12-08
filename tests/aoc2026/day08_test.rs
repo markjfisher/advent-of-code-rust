@@ -1,16 +1,18 @@
 use aoc::aoc2026::day08::*;
 
 const EXAMPLE: &str = "\
-XXX";
+Seed: abcde
+Password start: 60
+Password length: 8";
 
 #[test]
 fn part1_test() {
     let input = parse(EXAMPLE);
-    assert_eq!(part1(&input), 123);
+    assert_eq!(part1(&input), "dceacbed");
 }
 
 #[test]
 fn part2_test() {
     let input = parse(EXAMPLE);
-    assert_eq!(part2(&input), 456);
+    assert_eq!(part2(&input), "edebcaac");
 }
