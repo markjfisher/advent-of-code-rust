@@ -13,8 +13,10 @@ pub fn part1(board: &Board) -> usize {
     solver.board().print_time()
 }
 
-pub fn part2(_input: &Board) -> usize {
-    456
+pub fn part2(board: &Board) -> usize {
+    Solver::new(board.clone()).solve_single_loop()
+        .expect("No single-loop solution exists")
+        .print_time()
 }
 
 
@@ -251,10 +253,6 @@ impl Tile {
 #[derive(Clone)]
 pub struct Board {
     grid: Grid<Tile>,
-
-    /// Positions that were '.' in the original input.
-    /// These remain unchanged as the solver progresses.
-    originally_damaged: Vec<Point>,
 }
 
 impl Board {
@@ -274,7 +272,6 @@ impl Board {
     /// Parse the puzzle input into a board.
     pub fn parse(input: &str) -> Self {
         let characters = Grid::parse(input);
-        let originally_damaged = characters.find_all(b'.').collect();
         let bytes = characters.bytes.into_iter().map(|byte| {
             let shape = match byte {
                 b'#' => return Tile::Obstruction,
@@ -291,7 +288,7 @@ impl Board {
         }).collect();
         let grid = Grid { width: characters.width, height: characters.height, bytes };
 
-        Self { grid, originally_damaged }
+        Self { grid }
     }
 
     /// Get a tile at a position, if within bounds.
@@ -310,11 +307,6 @@ impl Board {
         todo!()
     }
 
-    /// Count originally damaged ('.') positions that have
-    /// subsequently been resolved to a single shape.
-    pub fn newly_solved_count(&self) -> usize {
-        todo!()
-    }
 }
 
 // ------------------------------------------------------------
@@ -355,36 +347,116 @@ impl Solver {
 
     /// Process the queue until no further changes occur.
     pub fn solve(&mut self) {
-        while let Some(point) = self.pending.pop_front() {
-            if self.propagate(point) {
-                self.enqueue_neighbours(point);
+        assert!(self.propagate_pending(), "Contradictory trace constraints");
+    }
+
+    /// Search for the first complete single loop. Failed guesses are ordinary
+    /// branches to discard, rather than errors in the original puzzle.
+    pub fn solve_single_loop(mut self) -> Option<Board> {
+        // Prune this branch before guessing: propagate local constraints, then
+        // reject disconnected traces (including a closed loop excluding other tiles).
+        if !self.propagate_pending() || !self.can_form_single_loop() {
+            return None;
+        }
+
+        // MRV (minimum remaining values): guess the unresolved tile with the
+        // fewest possible shapes. This reduces branching; it does not rank shapes.
+        let choice = self.board.grid.points()
+            .filter_map(|point| {
+                let shapes = self.board.grid[point].possibilities()?;
+                (shapes.len() > 1).then_some((point, shapes))
+            })
+            .min_by_key(|(_, shapes)| shapes.len());
+
+        let Some((point, shapes)) = choice else {
+            // A connected, locally consistent graph of degree-two traces is one loop.
+            return Some(self.board);
+        };
+
+        for shape in shapes.iter() {
+            // Each guess owns a copy, leaving the parent board unchanged.
+            // Failed guesses can be discarded without undoing individual changes.
+            let mut branch = Self {
+                board: self.board.clone(),
+                pending: VecDeque::from([point]),
+            };
+            branch.board.grid[point] = Tile::Trace(ShapeSet::single(shape));
+            branch.enqueue_neighbours(point);
+            // DFS (depth-first search): fully explore this guess and its further
+            // guesses before trying the next shape. Return the first valid solution.
+            if let Some(solution) = branch.solve_single_loop() {
+                return Some(solution);
+            }
+            // Backtrack: the recursive call returned None, so try the next shape.
+        }
+        // Every candidate failed; backtrack to the caller's earlier decision.
+        None
+    }
+
+    /// A closed smaller loop is disconnected from all other traces in this
+    /// possible-edge graph, so this check rejects it as well as separated regions.
+    fn can_form_single_loop(&self) -> bool {
+        let trace_count = self.board.grid.bytes.iter()
+            .filter(|tile| matches!(tile, Tile::Trace(_))).count();
+        let Some(start) = self.board.grid.points()
+            .find(|&point| matches!(self.board.grid[point], Tile::Trace(_))) else {
+            return false;
+        };
+        let mut visited = self.board.grid.same_size_with(false);
+        let mut pending = vec![start];
+        visited[start] = true;
+        let mut reached = 0;
+        while let Some(point) = pending.pop() {
+            reached += 1;
+            let shapes = self.board.grid[point].possibilities().unwrap();
+            for direction in Direction::ALL {
+                let neighbour = point + Point::from(direction);
+                let Some(Tile::Trace(other)) = self.board.get(neighbour) else { continue };
+                if !visited[neighbour]
+                    && !shapes.intersect(ShapeSet::connecting(direction)).is_empty()
+                    && !other.intersect(ShapeSet::connecting(direction.opposite())).is_empty()
+                {
+                    visited[neighbour] = true;
+                    pending.push(neighbour);
+                }
             }
         }
+        reached == trace_count
+    }
+
+    /// Return false on a contradiction so search can try another branch.
+    fn propagate_pending(&mut self) -> bool {
+        while let Some(point) = self.pending.pop_front() {
+            match self.propagate(point) {
+                Some(true) => self.enqueue_neighbours(point),
+                Some(false) => {},
+                None => return false,
+            }
+        }
+        true
     }
 
     /// Re-evaluate a tile's possible shapes.
     ///
-    /// Returns true if its possibilities were reduced.
-    /// An empty result indicates contradictory constraints.
-    fn propagate(&mut self, point: Point) -> bool {
+    /// Returns Some(true) if reduced, Some(false) if unchanged, and None if
+    /// the surrounding constraints eliminate every possible shape.
+    fn propagate(&mut self, point: Point) -> Option<bool> {
         // must be a non-blocking tile, as it was insert into the pending list
         let current = self.board.get(point).unwrap().possibilities().unwrap();
 
         // what's all the new shapes after looking at neighbours
         let updated = current.intersect(self.allowed_shapes(point));
 
-        // I wonder if p2 will blow this up...
-        assert!(
-            !updated.is_empty(),
-            "ERROR! Contradictory constraints found at {point:?}"
-        );
+        if updated.is_empty() {
+            return None;
+        }
 
         if updated == current {
-            return false;
+            return Some(false);
         }
 
         self.board.grid[point] = Tile::Trace(updated);
-        true
+        Some(true)
     }
 
     /// Determine the set of shapes compatible with
@@ -447,6 +519,50 @@ mod tests {
     }
 
     #[test]
+    fn test_single_loop_matches_completed_example() {
+        let input = Board::parse("...#..\n......\nF...F.\nL..7..\n......\n...#..");
+        let expected = Board::parse("F-7#F7\nL7|FJ|\nFJLJFJ\nL7F7L7\nFJ|L7|\nL-J#LJ");
+        let solved = Solver::new(input.clone()).solve_single_loop().unwrap();
+        assert_eq!(solved.grid.bytes, expected.grid.bytes);
+        assert_eq!(solved.print_time(), 662_985);
+        // Searches work on copies, so part 1 still sees only local deductions.
+        assert_eq!(part1(&input), 290_521);
+    }
+
+    #[test]
+    fn test_single_loop_accepts_existing_loop() {
+        let input = Board::parse("F-7\n|#|\nL-J");
+        let solved = Solver::new(input.clone()).solve_single_loop().unwrap();
+        assert_eq!(solved.grid.bytes, input.grid.bytes);
+        assert_eq!(solved.print_time(), 50_104);
+    }
+
+    #[test]
+    fn test_single_loop_rejects_separate_loops() {
+        let input = Board::parse("F7F7\nLJLJ");
+        let mut solver = Solver::new(input);
+        solver.solve(); // Locally valid, but globally two separate loops.
+        assert!(!solver.can_form_single_loop());
+        assert!(solver.solve_single_loop().is_none());
+    }
+
+    #[test]
+    fn test_single_loop_rejects_closed_loop_beside_unresolved_region() {
+        let mut solver = Solver::new(Board::parse("F7....\nLJ....\n##....\n##...."));
+        assert!(solver.propagate_pending());
+        assert!(solver.board.grid.bytes.iter().any(|tile|
+            tile.possibilities().is_some_and(|shapes| shapes.len() > 1)));
+        assert!(!solver.can_form_single_loop());
+        assert!(solver.solve_single_loop().is_none());
+    }
+
+    #[test]
+    fn test_single_loop_rejects_contradiction_and_empty_board() {
+        assert!(Solver::new(Board::parse("|")).solve_single_loop().is_none());
+        assert!(Solver::new(Board::parse("##\n##")).solve_single_loop().is_none());
+    }
+
+    #[test]
     fn test_board_parse_all_tile_types() {
         let board = Board::parse("|-LJ\nF7.#");
         assert_eq!((board.grid.width, board.grid.height), (4, 2));
@@ -460,26 +576,23 @@ mod tests {
             Tile::Trace(ShapeSet::ALL),
             Tile::Obstruction,
         ]);
-        assert_eq!(board.originally_damaged, vec![Point::new(2, 1)]);
     }
 
     #[test]
-    fn test_board_parse_records_damage_in_row_order() {
-        let mut board = Board::parse(".#.\r\n.F.\r\n");
+    fn test_board_parse_damaged_tiles_with_crlf() {
+        let board = Board::parse(".#.\r\n.F.\r\n");
         let expected = vec![Point::new(0, 0), Point::new(2, 0), Point::new(0, 1), Point::new(2, 1)];
         assert_eq!((board.grid.width, board.grid.height), (3, 2));
-        assert_eq!(board.originally_damaged, expected);
         for &point in &expected {
             assert_eq!(board.grid[point], Tile::Trace(ShapeSet::ALL));
         }
-        board.grid[Point::new(0, 0)] = Tile::Trace(ShapeSet::single(SouthEast));
-        assert_eq!(board.originally_damaged, expected);
     }
 
     #[test]
     fn test_board_parse_without_damage() {
         let board = Board::parse("F-7\n|#|\nL-J");
-        assert!(board.originally_damaged.is_empty());
+        assert!(board.grid.bytes.iter().all(|tile|
+            matches!(tile, Tile::Obstruction) || tile.is_solved()));
         assert_eq!((board.grid.width, board.grid.height), (3, 3));
     }
 
@@ -516,7 +629,6 @@ mod tests {
         assert_eq!(Board::parse("J").print_time(), 13); // Top-left factor is 1.
         let mut board = Board {
             grid: Grid::new(3, 26, Tile::Obstruction),
-            originally_damaged: Vec::new(),
         };
         board.grid[Point::new(2, 25)] = Tile::Trace(ShapeSet::single(NorthWest));
         // 1 + 25 + 1000*2 = 2026; J costs 13*2026 = 26338.
