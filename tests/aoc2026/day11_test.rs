@@ -25,3 +25,18 @@ fn part2_test() {
     let input = parse(EXAMPLE);
     assert_eq!(part2(&input), 40);
 }
+
+#[test]
+fn reverse_example_finds_exact_locations() {
+    let computer = parse(EXAMPLE);
+    let locations: Vec<_> = computer.reverse(2026).into_iter().flatten().collect();
+    assert_eq!(locations, vec![
+        412, 415, 416, 421, 422, 423, 424, 429, 430, 433,
+        438, 441, 442, 447, 448, 449, 450, 455, 456, 459,
+        460, 463, 464, 469, 470, 471, 472, 477, 478, 481,
+        486, 489, 490, 495, 496, 497, 498, 503, 504, 507,
+    ]);
+    for location in locations {
+        assert_eq!(computer.calculate(location as i64), 2026);
+    }
+}

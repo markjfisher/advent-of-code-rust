@@ -1,4 +1,4 @@
-use crate::util::hash::FastSet;
+use std::ops::RangeInclusive;
 
 pub fn parse(input: &str) -> OneRegComputer {
     input.into()
@@ -9,7 +9,10 @@ pub fn part1(computer: &OneRegComputer) -> i64 {
 }
 
 pub fn part2(computer: &OneRegComputer) -> u64 {
-    computer.reverse(2026).len() as u64
+    computer.reverse(2026).iter()
+        .map(|range| u64::try_from(range.end() - range.start() + 1).expect("Too many locations"))
+        .try_fold(0u64, |total, count| total.checked_add(count))
+        .expect("Too many locations")
 }
 
 pub struct OneRegComputer {
@@ -113,6 +116,61 @@ impl Instruction {
     }
 }
 
+// Inclusive intervals let us keep every candidate without storing each integer.
+// Use wider endpoints so reversing i64 operands does not overflow at i64 boundaries.
+fn merge_ranges(mut ranges: Vec<RangeInclusive<i128>>) -> Vec<RangeInclusive<i128>> {
+    ranges.sort_unstable_by_key(|range| *range.start());
+    let mut merged: Vec<RangeInclusive<i128>> = Vec::new();
+    for range in ranges {
+        if let Some(last) = merged.last_mut() {
+            if *range.start() <= last.end().saturating_add(1) {
+                *last = *last.start()..=(*last.end()).max(*range.end());
+                continue;
+            }
+        }
+        merged.push(range);
+    }
+    merged
+}
+
+// Keep just the inputs where the condition has the required truth value.
+fn clip_condition(
+    range: RangeInclusive<i128>,
+    condition: Option<&Condition>,
+    executed: bool,
+) -> Option<RangeInclusive<i128>> {
+    let (mut start, mut end) = range.into_inner();
+    match (condition, executed) {
+        (None, true) => {},
+        (None, false) => return None,
+        (Some(Condition::LessThan(limit)), true) => end = end.min(i128::from(*limit) - 1),
+        (Some(Condition::LessThan(limit)), false) => start = start.max(i128::from(*limit)),
+        (Some(Condition::GreaterThan(limit)), true) => start = start.max(i128::from(*limit) + 1),
+        (Some(Condition::GreaterThan(limit)), false) => end = end.min(i128::from(*limit)),
+    }
+    (start <= end).then_some(start..=end)
+}
+
+impl Instruction {
+    fn predecessor_ranges(&self, output: RangeInclusive<i128>) -> Vec<RangeInclusive<i128>> {
+        let (start, end) = (*output.start(), *output.end());
+        let (executed_input, condition) = match self {
+            Self::Amend(value, condition) => {
+                let value = i128::from(*value);
+                (start - value..=end - value, condition.as_ref())
+            }
+            Self::SubtractFrom(value, condition) => {
+                let value = i128::from(*value);
+                // Reflection reverses the endpoints: the largest output gives the smallest input.
+                (value - end..=value - start, condition.as_ref())
+            }
+        };
+        // Exactly the same two branches as predecessors(): execute or pass through unchanged.
+        [clip_condition(executed_input, condition, true), clip_condition(output, condition, false)]
+            .into_iter().flatten().collect()
+    }
+}
+
 impl OneRegComputer {
     pub fn calculate(&self, initial: i64) -> i64 {
         // apply the instructions over the current value
@@ -124,36 +182,94 @@ impl OneRegComputer {
         current
     }
 
-    pub fn reverse(&self, target: i64) -> Vec<i64> {
+    /// Return sorted, disjoint inclusive ranges of starting values producing target.
+    pub fn reverse(&self, target: i64) -> Vec<RangeInclusive<i128>> {
         let debug = std::env::var_os("AOC_DAY11_DEBUG").is_some();
-        let mut possible = FastSet::from_iter([target]);
+        let mut possible = vec![i128::from(target)..=i128::from(target)];
         for (index, instruction) in self.instructions.iter().enumerate().rev() {
             let before = possible.len();
             let started = std::time::Instant::now();
+            possible = merge_ranges(possible.into_iter()
+                .flat_map(|output| instruction.predecessor_ranges(output))
+                .collect());
             if debug {
-                eprintln!("day11 reverse: line {}/{}, {instruction:?}, starting with {before} candidates",
-                    index + 1, self.instructions.len());
+                let count: i128 = possible.iter().map(|r| r.end() - r.start() + 1).sum();
+                eprintln!("day11 reverse: line {}/{}, {instruction:?}, {before} -> {} ranges, {count} candidates in {:?}",
+                    index + 1, self.instructions.len(), possible.len(), started.elapsed());
             }
-            possible = possible
-                .into_iter()
-                .flat_map(|output| instruction.predecessors(output))
-                .collect();
-            if debug {
-                eprintln!("day11 reverse: {before} -> {} candidates in {:?}", possible.len(), started.elapsed());
+            if possible.is_empty() {
+                break;
             }
         }
-        let mut results: Vec<i64> = possible.into_iter().collect();
-        if debug {
-            eprintln!("day11 reverse: sorting {} results", results.len());
-        }
-        results.sort_unstable();
-        results
+        possible
     }
+
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merging_ranges_preserves_gaps_and_removes_overlap() {
+        assert_eq!(merge_ranges(vec![8..=10, 1..=3, 3..=5, 2..=2, 6..=6]), vec![1..=6, 8..=10]);
+        assert!(merge_ranges(vec![]).is_empty());
+    }
+
+    #[test]
+    fn interval_predecessors_match_individual_predecessors() {
+        // Check every comparison and operation, including negative values and boundaries,
+        // against the simpler implementation we already understand.
+        for value in -3..=3 {
+            for limit in -3..=3 {
+                for condition in [None, Some(Condition::LessThan(limit)), Some(Condition::GreaterThan(limit))] {
+                    check_ranges_against_values(&Instruction::Amend(value, condition));
+                }
+                for condition in [None, Some(Condition::LessThan(limit)), Some(Condition::GreaterThan(limit))] {
+                    check_ranges_against_values(&Instruction::SubtractFrom(value, condition));
+                }
+            }
+        }
+    }
+
+    fn check_ranges_against_values(instruction: &Instruction) {
+        for start in -4..=4 {
+            for end in start..=4 {
+                let mut expected: Vec<i128> = (start..=end)
+                    .flat_map(|output| instruction.predecessors(output))
+                    .map(i128::from).collect();
+                expected.sort_unstable();
+                expected.dedup();
+                let actual: Vec<_> = merge_ranges(instruction.predecessor_ranges(i128::from(start)..=i128::from(end)))
+                    .into_iter().flatten().collect();
+                assert_eq!(actual, expected, "{instruction:?}, outputs {start}..={end}");
+            }
+        }
+    }
+
+    #[test]
+    fn reverse_merges_many_candidates_without_enumerating_them() {
+        // Each conditional reflection doubles a contiguous set in reverse.
+        // Forty instructions produce 2^40 locations, represented by ONE range.
+        let instructions = (0..40).rev().map(|power| {
+            let width = 1i64 << power;
+            Instruction::SubtractFrom(2 * width - 1, Some(Condition::GreaterThan(width - 1)))
+        }).collect();
+        let computer = OneRegComputer { instructions };
+        assert_eq!(computer.reverse(0), vec![0..=((1i128 << 40) - 1)]);
+    }
+
+    #[test]
+    fn reverse_can_have_no_solution() {
+        let computer = OneRegComputer::from("acc = acc + -10 if acc < 100");
+        assert!(computer.reverse(95).is_empty());
+    }
+
+    #[test]
+    fn inverse_endpoints_can_cross_i64_boundaries() {
+        let instruction = Instruction::Amend(i64::MIN, None);
+        assert_eq!(instruction.predecessor_ranges(0..=1), vec![(1i128 << 63)..=((1i128 << 63) + 1)]);
+    }
 
     // Predecessor order doesn't matter; compare sorted vectors without deduplicating.
     fn assert_predecessors(instruction: Instruction, output: i64, mut expected: Vec<i64>) {
