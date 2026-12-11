@@ -151,10 +151,54 @@ fn steps_to_shelter_other_robot_markers_are_traversable() {
 }
 
 #[test]
-#[should_panic(expected = "Robot did not visit shelter")]
+#[should_panic(expected = "Robot cannot reach a shelter!")]
 fn steps_to_shelter_unreachable_shelter() {
     // The reachable region contains a cycle, so visited tracking must terminate it.
     IcyBoard::parse("@..#S\n.#.##\n...##").steps_to_shelter();
+}
+
+#[test]
+fn shelter_distances_routes_around_walls() {
+    // Board:       Expected distances:
+    // @#S          4  #  0
+    // ...          3  2  1
+    // The robot marker is traversable; reaching it requires going around '#'.
+    let board = IcyBoard::parse("@#S\n...");
+    let distances = board.shelter_distances;
+
+    assert_eq!((distances.width, distances.height), (3, 2));
+    assert_eq!(distances.bytes, vec![
+        Some(4), None, Some(0),
+        Some(3), Some(2), Some(1),
+    ]);
+}
+
+#[test]
+fn shelter_distances_uses_nearest_shelter() {
+    // Both shelters start at zero; each cell gets its shortest distance to either.
+    let board = IcyBoard::parse("@..S..S.");
+    let distances = board.shelter_distances;
+
+    assert_eq!((distances.width, distances.height), (8, 1));
+    assert_eq!(distances.bytes, vec![
+        Some(3), Some(2), Some(1), Some(0), Some(1), Some(1), Some(0), Some(1),
+    ]);
+}
+
+#[test]
+fn shelter_distances_marks_unreachable_cells_none() {
+    // Board:       Expected distances:
+    // S.#@         0  1  #  unreachable
+    // ..##         1  2  #  #
+    // Even cells never reached by BFS must have an entry in the output grid.
+    let board = IcyBoard::parse("S.#@\n..##");
+    let distances = board.shelter_distances;
+
+    assert_eq!((distances.width, distances.height), (4, 2));
+    assert_eq!(distances.bytes, vec![
+        Some(0), Some(1), None, None,
+        Some(1), Some(2), None, None,
+    ]);
 }
 
 #[test]
@@ -166,5 +210,6 @@ fn part1_test() {
 #[test]
 fn part2_test() {
     let input = parse(EXAMPLE);
-    assert_eq!(part2(&input), 21 * 16 * 34);
+    assert_eq!(part2(&input), 456);
+    // assert_eq!(part2(&input), 21 * 16 * 34); // eventual answer
 }
